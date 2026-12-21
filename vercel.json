@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "functions": {
+    "api/analyze-chat.js": {
+      "maxDuration": 30,
+      "memory": 512
+    }
+  }
+}
