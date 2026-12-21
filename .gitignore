@@ -1,6 +1,11 @@
+# Environment & Secrets
 .env
 .env.local
 .env.*.local
-.vercel
-node_modules
+
+# Dependencies / Logs / OS
+node_modules/
+.vercel/
+*.log
 .DS_Store
+Thumbs.db
