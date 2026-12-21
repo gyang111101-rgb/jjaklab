@@ -24,16 +24,20 @@ function getSupabaseConfig() {
 }
 
 async function sbFetch(cfg, path, options = {}) {
+  const authHeaders = cfg.key.startsWith('sb_secret_')
+    ? { apikey: cfg.key }
+    : { apikey: cfg.key, Authorization: `Bearer ${cfg.key}` };
+
   return fetchWithTimeout(`${cfg.url}/rest/v1/${path}`, {
     ...options,
     headers: {
-      apikey: cfg.key,
-      Authorization: `Bearer ${cfg.key}`,
+      ...authHeaders,
       'Content-Type': 'application/json',
       ...(options.headers || {})
     }
   }, 10000);
 }
+
 
 function normalizeReason(reason) {
   const r = String(reason || 'other').trim().toLowerCase();
