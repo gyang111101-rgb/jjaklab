@@ -28,14 +28,17 @@ async function sbFetch(cfg, path, options = {}) {
     ? { apikey: cfg.key }
     : { apikey: cfg.key, Authorization: `Bearer ${cfg.key}` };
 
-  return fetchWithTimeout(`${cfg.url}/rest/v1/${path}`, {
-    ...options,
-    headers: {
-      ...authHeaders,
-      'Content-Type': 'application/json',
-      ...(options.headers || {})
-    }
-  }, 10000);
+const res = await fetchWithTimeout(`${cfg.url}/rest/v1/${path}`, {
+  ...options,
+  headers: {
+    ...authHeaders,
+    'Content-Type': 'application/json',
+    ...(options.headers || {})
+  }
+}, 10000);
+if (!res.ok) console.error('SB_ERR', res.status, (await res.clone().text()).slice(0, 200));
+return res;
+
 }
 
 
