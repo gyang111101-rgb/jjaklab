@@ -1865,7 +1865,7 @@
       <div id="ai-analyzer" class="subpanel active">
         <div class="privacy-note">
           <span class="mono" style="font-size:0.74rem;padding:2px 6px;background:var(--ink);color:#fff;">PRIVACY</span>
-          업로드된 캡처는 분석 후 즉시 삭제되는 데모 환경입니다.
+          업로드된 캡처는 분석용으로만 일시 처리되며 서버에 저장되지 않습니다.
         </div>
 
         <div class="split-2">
@@ -1878,7 +1878,7 @@
             <div class="upload-zone" id="dropzone">
               <input type="file" id="chat-image-input" accept="image/*" aria-label="카톡 캡처 이미지 업로드" />
               <div style="font-size:0.9rem;font-weight:700;">카톡 캡처 이미지 선택 또는 드래그</div>
-              <div class="mono" style="font-size:0.72rem;color:var(--ink-3);margin-top:3px;">LOCAL BROWSER PREVIEW ONLY</div>
+              <div class="mono" style="font-size:0.72rem;color:var(--ink-3);margin-top:3px;">PNG · JPG · WEBP · AI LIVE ANALYSIS</div>
             </div>
 
             <div class="upload-preview-wrap" id="upload-preview-wrap">
@@ -1900,6 +1900,10 @@
               <div class="mono" style="font-size:0.72rem;color:var(--ink-3);">ANALYZING SIGNALS</div>
             </div>
 
+            <div id="analysis-error-box" style="display:none;border:1px solid var(--rule-strong);border-left:4px solid var(--c-rose);background:var(--tint-human);padding:14px 16px;margin-bottom:14px;font-size:0.88rem;line-height:1.55;">
+              <strong style="display:block;font-family:var(--font-mono);font-size:0.76rem;margin-bottom:4px;">ANALYSIS ERROR</strong>
+              <span id="analysis-error-text"></span>
+            </div>
             <div id="analysis-result-body">
               <div class="panel-head">
                 <h3 class="panel-title" id="res-title">분석 리포트</h3>
@@ -2568,7 +2572,91 @@
 
     let activeSampleId = CHAT_SAMPLES[0].id;
     let uploadedImageDataUrl = null;
+    let uploadedFile = null;
     let analyzeTimer = null;
+
+    function showAnalysisError(msg) {
+      const box = document.getElementById('analysis-error-box');
+      const txt = document.getElementById('analysis-error-text');
+      if (box && txt) {
+        txt.textContent = msg;
+        box.style.display = 'block';
+      }
+      showToast(msg);
+    }
+
+    function clearAnalysisError() {
+      const box = document.getElementById('analysis-error-box');
+      if (box) box.style.display = 'none';
+    }
+
+    function compressImageToBase64(file, maxWidth = 1280, quality = 0.85) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
+        reader.onload = ev => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('지원하지 않거나 손상된 이미지입니다.'));
+          img.onload = () => {
+            const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            resolve({
+              imageBase64: dataUrl.replace(/^data:image\/jpeg;base64,/, ''),
+              mimeType: 'image/jpeg'
+            });
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function callLiveAnalyzeApi(file, contextNote = '') {
+      const { imageBase64, mimeType } = await compressImageToBase64(file, 1280, 0.85);
+      const res = await fetch('/api/analyze-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64, mimeType, contextNote })
+      });
+      let payload = null;
+      try { payload = await res.json(); } catch (_) {}
+      if (!res.ok || !payload?.ok) {
+        const fallbackMsg = res.status === 413 ? '이미지 용량이 너무 큽니다. 더 작은 이미지로 다시 올려주세요.'
+          : res.status === 429 ? '요청이 잠시 몰렸어요. 몇 초 뒤에 다시 시도해주세요.'
+          : res.status === 500 ? '서버 설정(GEMINI_API_KEY 등)을 확인해주세요.'
+          : '분석 요청에 실패했습니다. 잠시 후 다시 시도해주세요.';
+        throw new Error(payload?.error || fallbackMsg);
+      }
+      return payload.result;
+    }
+
+    function mapLiveResultToUI(result) {
+      const tagMap = { '다정하게': 'tag-blush', '재치있게': 'tag-sky', '솔직담백하게': 'tag-lavender' };
+      const oneLiner = result.confidenceNote
+        ? `${result.summary} (${result.confidenceNote})`
+        : result.summary;
+      return {
+        title: result.chatType === 'group' ? '단톡방 AI 분석 리포트' : '1:1 카톡 AI 분석 리포트',
+        oneLiner,
+        me: result.me,
+        other: result.crush,
+        green: (result.greenLights || []).join(' · ') || '뚜렷한 긍정 신호가 아직 적습니다.',
+        caution: (result.watchOuts || []).join(' · ') || '특별히 눈에 띄는 주의 신호는 없습니다.',
+        replies: (result.replies || []).map(r => ({
+          tone: r.label,
+          tag: tagMap[r.label] || 'tag-blush',
+          text: r.text,
+          why: r.why
+        }))
+      };
+    }
 
     function getCurrentSample() {
       return CHAT_SAMPLES.find(s => s.id === activeSampleId) || CHAT_SAMPLES[0];
@@ -2590,6 +2678,8 @@
         btn.addEventListener('click', () => {
           activeSampleId = btn.dataset.sampleId;
           uploadedImageDataUrl = null;
+          uploadedFile = null;
+          clearAnalysisError();
           document.getElementById('upload-preview-wrap').classList.remove('show');
           document.getElementById('chat-image-input').value = '';
           renderSampleSwitcher();
@@ -2633,9 +2723,12 @@
       `).join('');
     }
 
-    function renderAnalysisResult(sample, isUploadedImage) {
-      document.getElementById('res-title').textContent = isUploadedImage ? '업로드 캡처 데모 분석' : sample.title;
-      document.getElementById('res-badge').textContent = isUploadedImage ? 'IMAGE DEMO' : 'SAMPLE DEMO';
+    function renderAnalysisResult(sample, isLiveResult) {
+      clearAnalysisError();
+      document.getElementById('res-title').textContent = isLiveResult ? (sample.title || 'AI 실시간 분석 리포트') : sample.title;
+      const badgeEl = document.getElementById('res-badge');
+      badgeEl.textContent = isLiveResult ? 'AI LIVE' : 'SAMPLE DEMO';
+      badgeEl.className = isLiveResult ? 'tag tag-ink' : 'tag tag-blue';
       document.getElementById('res-one-liner').textContent = sample.oneLiner;
 
       renderGaugeRows('gauges-me', sample.me, '#ffafcc', '#cdb4db', '#ffc8dd');
@@ -2671,8 +2764,9 @@
       });
     }
 
-    document.getElementById('run-analyze-btn').addEventListener('click', () => {
+    document.getElementById('run-analyze-btn').addEventListener('click', async () => {
       if (analyzeTimer) clearTimeout(analyzeTimer);
+      clearAnalysisError();
       const loadingEl = document.getElementById('analysis-loading');
       const resultEl = document.getElementById('analysis-result-body');
       const stepText = document.getElementById('loading-step-text');
@@ -2681,32 +2775,34 @@
       btn.disabled = true;
       resultEl.style.display = 'none';
       loadingEl.classList.add('show');
-      stepText.textContent = uploadedImageDataUrl ? '업로드한 캡처 이미지를 확인하는 중...' : '대화 맥락과 답장 간격을 읽는 중...';
 
-      setTimeout(() => { stepText.textContent = '감정·호감도 시그널 계산 중...'; }, 500);
+      if (uploadedFile) {
+        stepText.textContent = 'AI가 대화 흐름과 감정을 읽는 중…';
+        try {
+          const liveResult = await callLiveAnalyzeApi(uploadedFile, '');
+          const mapped = mapLiveResultToUI(liveResult);
+          loadingEl.classList.remove('show');
+          resultEl.style.display = 'block';
+          renderAnalysisResult(mapped, true);
+          showToast('실시간 AI 분석이 완료되었습니다.');
+        } catch (err) {
+          loadingEl.classList.remove('show');
+          resultEl.style.display = 'block';
+          showAnalysisError(err?.message || '분석 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
+        } finally {
+          btn.disabled = false;
+        }
+        return;
+      }
+
+      stepText.textContent = '샘플 대화 맥락과 답장 간격을 읽는 중…';
       analyzeTimer = setTimeout(() => {
         loadingEl.classList.remove('show');
         resultEl.style.display = 'block';
         btn.disabled = false;
-
-        if (uploadedImageDataUrl) {
-          renderAnalysisResult({
-            oneLiner: '실제 OCR/LLM API 연결 전 데모 결과입니다. 업로드한 이미지는 서버로 전송되지 않고 로컬 브라우저에서만 미리보기됩니다.',
-            me: { flutter: 80, caution: 58, interest: 85 },
-            other: { flutter: 61, caution: 49, interest: 70 },
-            green: '대화를 이어갈 여지와 가벼운 질문이 포착되는 흐름으로 가정된 데모 시그널입니다.',
-            caution: '장문보다 짧고 편안한 리액션 한 줄로 턴을 넘겨보세요.',
-            replies: [
-              { tone: '다정하게', tag: 'tag-blush', text: '오늘 하루도 고생 많았어! 편할 때 천천히 답장해줘ㅎㅎ', why: '부담을 낮춰 편안한 인상을 주는 기본 추천.' },
-              { tone: '재치있게', tag: 'tag-sky', text: '오 방금 그 얘기 듣고 완전 궁금해졌는데, 다음에 만나면 더 풀기!', why: '자연스럽게 다음 만남 떡밥을 심는 멘트.' },
-              { tone: '솔직담백하게', tag: 'tag-lavender', text: '너랑 얘기하면 괜히 재밌다. 이번 주 시간 괜찮으면 커피 마실래?', why: '호감을 깔끔하게 드러내는 제안.' }
-            ]
-          }, true);
-        } else {
-          renderAnalysisResult(getCurrentSample(), false);
-        }
-        showToast('분석이 완료되었습니다.');
-      }, 1150);
+        renderAnalysisResult(getCurrentSample(), false);
+        showToast('샘플 분석이 완료되었습니다.');
+      }, 750);
     });
 
     const fileInput = document.getElementById('chat-image-input');
@@ -2716,6 +2812,8 @@
         showToast('이미지 파일(PNG, JPG)만 올릴 수 있습니다.');
         return;
       }
+      uploadedFile = file;
+      clearAnalysisError();
       const reader = new FileReader();
       reader.onload = e => {
         uploadedImageDataUrl = e.target.result;
@@ -2723,7 +2821,7 @@
         document.getElementById('upload-preview-wrap').classList.add('show');
         renderSampleSwitcher();
         renderKakaoMockup();
-        showToast('미리보기 준비 완료. 대화 분석하기를 눌러보세요.');
+        showToast('이미지 준비 완료. 대화 분석하기를 눌러 AI 분석을 시작하세요.');
       };
       reader.readAsDataURL(file);
     }
@@ -2734,6 +2832,8 @@
     dropzone.addEventListener('drop', e => { e.preventDefault(); dropzone.classList.remove('dragover'); handleImageFile(e.dataTransfer.files[0]); });
     document.getElementById('remove-img-btn').addEventListener('click', () => {
       uploadedImageDataUrl = null;
+      uploadedFile = null;
+      clearAnalysisError();
       fileInput.value = '';
       document.getElementById('upload-preview-wrap').classList.remove('show');
       renderSampleSwitcher();
