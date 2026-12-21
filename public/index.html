@@ -1344,6 +1344,8 @@
       font-weight: 800;
       letter-spacing: -0.02em;
       margin-bottom: 6px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     .post-body {
@@ -1352,6 +1354,8 @@
       line-height: 1.6;
       margin-bottom: 12px;
       white-space: pre-line;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     .post-actions { display: flex; gap: 8px; }
@@ -1387,6 +1391,37 @@
       font-size: 0.84rem;
       margin-bottom: 7px;
       color: var(--ink-2);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .comment-body-text { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+    .comment-report-btn {
+      flex-shrink: 0;
+      background: none;
+      border: none;
+      color: var(--ink-3);
+      font-size: 0.72rem;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    .comment-report-btn:hover { color: var(--ink); text-decoration: underline; }
+    .action-chip.report-chip { margin-left: auto; color: var(--ink-3); }
+    .action-chip:disabled { opacity: 0.55; cursor: not-allowed; }
+    .report-reason-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+    .report-reason-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      font-size: 0.86rem;
+      cursor: pointer;
     }
 
     .comment-form { display: flex; gap: 8px; margin-top: 8px; }
@@ -2011,7 +2046,10 @@
           <button type="button" class="btn btn-rose btn-sm" id="open-post-modal-btn">+ 글 작성하기</button>
         </div>
 
+        <div id="community-mode-note" class="mono" style="font-size:0.72rem;color:var(--ink-3);margin-bottom:8px;">MODE: LOCAL DEMO (Supabase 연결 시 자동 온라인 전환)</div>
+        <div style="font-size:0.76rem;color:var(--ink-3);margin-bottom:8px;">익명 글·댓글은 작성 후 수정·삭제할 수 없습니다.</div>
         <div class="post-list" id="post-list"></div>
+        <div id="load-more-wrap" style="display:none;margin-top:12px;text-align:center;"><button type="button" class="btn btn-ghost btn-sm" id="load-more-posts-btn">더 보기</button></div>
       </div>
 
       <!-- Experts -->
@@ -2060,6 +2098,7 @@
         <button type="button" class="close-btn" id="close-post-modal" aria-label="닫기">✕</button>
       </div>
       <form id="new-post-form" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="font-size:0.78rem;color:var(--ink-2);background:#f6f4f8;border:1px solid var(--line);padding:8px 10px;">연락처·아이디·실명 등 개인정보는 적지 마세요. 익명 글·댓글은 작성 후 수정·삭제할 수 없습니다.</div>
         <div class="form-group">
           <label class="form-label" for="post-category">카테고리</label>
           <select id="post-category" class="select">
@@ -2074,7 +2113,7 @@
         </div>
         <div class="form-group">
           <label class="form-label" for="post-title">제목</label>
-          <input id="post-title" class="input" type="text" maxlength="60" placeholder="예: 답장 텀이 길어졌는데 괜찮을까요?" required />
+          <input id="post-title" class="input" type="text" maxlength="80" placeholder="예: 답장 텀이 길어졌는데 괜찮을까요?" required />
         </div>
         <div class="form-group">
           <label class="form-label" for="post-content">내용</label>
@@ -2500,10 +2539,57 @@
       `).join('');
     }
 
-    document.getElementById('saju-form').addEventListener('submit', e => {
+    async function runSajuLive() {
+      const dateA = document.getElementById('saju-date-a').value || '2000-05-14';
+      const timeA = document.getElementById('saju-time-a').value;
+      const dateB = document.getElementById('saju-date-b').value || '1999-11-08';
+      const timeB = document.getElementById('saju-time-b').value;
+      const elements = [
+        { k: '목', label: '목(木)' },
+        { k: '화', label: '화(火)' },
+        { k: '토', label: '토(土)' },
+        { k: '금', label: '금(金)' },
+        { k: '수', label: '수(水)' }
+      ];
+      try {
+        const res = await fetch('/api/saju', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dateA, timeA, dateB, timeB })
+        });
+        if (!res.ok) throw new Error('saju api fallback');
+        const payload = await res.json();
+        if (!payload?.ok || !payload?.result) throw new Error('invalid saju payload');
+        const { personA, personB, compatibility } = payload.result;
+        document.getElementById('saju-headline').textContent = compatibility.headline;
+        document.getElementById('saju-score-badge').textContent = `조화 ${compatibility.score}점`;
+        document.getElementById('saju-timing-chat').textContent = compatibility.timingChat;
+        document.getElementById('saju-timing-confess').textContent = compatibility.timingConfess;
+        document.getElementById('saju-summary').textContent = compatibility.summary;
+        document.getElementById('ohang-bars').innerHTML = elements.map(el => {
+          const pA = personA.percents[el.k] || 0;
+          const pB = personB.percents[el.k] || 0;
+          return `
+            <div class="ohang-row">
+              <div class="ohang-label">${el.label}</div>
+              <div>
+                <div class="ohang-track" style="margin-bottom:3px;"><div class="ohang-bar-a" style="width:${Math.min(100, pA * 2.2)}%"></div></div>
+                <div class="ohang-track"><div class="ohang-bar-b" style="width:${Math.min(100, pB * 2.2)}%"></div></div>
+              </div>
+              <div class="mono" style="text-align:right;font-size:0.74rem;color:var(--ink-3);">${pA}% / ${pB}%</div>
+            </div>`;
+        }).join('');
+        return true;
+      } catch (_) {
+        runSajuPreview();
+        return false;
+      }
+    }
+
+    document.getElementById('saju-form').addEventListener('submit', async e => {
       e.preventDefault();
-      runSajuPreview();
-      showToast('사주 미리보기를 갱신했습니다.');
+      const live = await runSajuLive();
+      showToast(live ? '사주·오행 계산을 완료했습니다.' : '로컬 사주 미리보기를 갱신했습니다.');
     });
 
     /* 3. AI Chat Screenshot Analyzer */
@@ -2965,22 +3051,47 @@
       return { reply, tip };
     }
 
-    function sendMockMessage(text) {
+    async function sendMockMessage(text) {
       const msg = text.trim();
       if (!msg) return;
       if (replyTimeout) clearTimeout(replyTimeout);
+
+      const historySnapshot = chatMessages.slice(-12).map(m => ({ from: m.from, text: m.text }));
+      const pId = activePersonaId;
       chatMessages.push({ from: 'me', text: msg, time: nowTimeStr() });
       document.getElementById('mockchat-input').value = '';
       renderChatMessages(true);
 
-      const pId = activePersonaId;
-      replyTimeout = setTimeout(() => {
-        const res = generateSimulatedReply(pId, msg);
-        chatMessages.push({ from: 'other', text: res.reply, time: nowTimeStr() });
+      try {
+        const apiRes = await fetch('/api/mock-chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            personaId: pId,
+            history: historySnapshot,
+            message: msg,
+            currentMood: affinity
+          })
+        });
+        if (!apiRes.ok) throw new Error('mock-chat fallback');
+        const payload = await apiRes.json();
+        if (!payload?.ok || !payload?.result?.reply) throw new Error('invalid mock-chat payload');
+        const r = payload.result;
+        affinity = Math.max(0, Math.min(100, Number(r.moodScore ?? affinity)));
+        chatMessages.push({ from: 'other', text: r.reply, time: nowTimeStr() });
         document.getElementById('affinity-score').textContent = affinity;
-        document.getElementById('live-tip-text').textContent = res.tip;
+        const deltaStr = r.moodDelta > 0 ? `+${r.moodDelta}%` : `${r.moodDelta}%`;
+        document.getElementById('live-tip-text').textContent = `[${r.reactionTag || '반응'} ${deltaStr}] ${r.tip}`;
         renderChatMessages(false);
-      }, 650);
+      } catch (_) {
+        replyTimeout = setTimeout(() => {
+          const res = generateSimulatedReply(pId, msg);
+          chatMessages.push({ from: 'other', text: res.reply, time: nowTimeStr() });
+          document.getElementById('affinity-score').textContent = affinity;
+          document.getElementById('live-tip-text').textContent = res.tip;
+          renderChatMessages(false);
+        }, 450);
+      }
     }
 
     document.getElementById('mockchat-form').addEventListener('submit', e => {
@@ -2994,49 +3105,228 @@
 
     /* 5. Community Feed */
     let activeFilter = '전체';
+    let communityMode = 'demo';
+
+    function getDeviceHash() {
+      try {
+        let h = localStorage.getItem('jjaklab_device_hash');
+        if (!h || h.length < 8) {
+          if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            h = 'jj_' + window.crypto.randomUUID();
+          } else {
+            const arr = new Uint8Array(16);
+            if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+              window.crypto.getRandomValues(arr);
+              h = 'jj_' + Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
+            } else {
+              h = 'jj_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
+            }
+          }
+          localStorage.setItem('jjaklab_device_hash', h);
+        }
+        return h;
+      } catch (_) {
+        return 'jj_ephemeral_session';
+      }
+    }
+
+    const openCommentPostIds = new Set();
+    const reportedKeys = new Set();
+    const inFlightLikes = new Set();
+    const inFlightComments = new Set();
+    let isSubmittingPost = false;
+    let isSubmittingReport = false;
+    let isLoadingMore = false;
+    let communityHasMore = false;
+    let communityNextOffset = 0;
+    let pendingReportTarget = null;
+
+    function normalizeCommentObj(c, fallbackIdx) {
+      if (c && typeof c === 'object') {
+        return { id: c.id || null, body: String(c.body || '') };
+      }
+      return { id: null, body: String(c || '') };
+    }
+
+    function updateLoadMoreBtn() {
+      const wrap = document.getElementById('load-more-wrap');
+      const btn = document.getElementById('load-more-posts-btn');
+      if (!wrap || !btn) return;
+      wrap.style.display = (communityMode === 'live' && communityHasMore && activeFilter === '전체') ? 'block' : 'none';
+      btn.disabled = isLoadingMore;
+      btn.textContent = isLoadingMore ? '불러오는 중…' : '더 보기';
+    }
+
+    async function loadCommunityLive(append = false) {
+      if (append && isLoadingMore) return;
+      if (append) {
+        isLoadingMore = true;
+        updateLoadMoreBtn();
+      }
+      try {
+        const offset = append ? communityNextOffset : 0;
+        const res = await fetch(`/api/community?limit=20&offset=${offset}`, {
+          headers: { 'X-Device-Hash': getDeviceHash() }
+        });
+        if (!res.ok) return;
+        const payload = await res.json();
+        if (payload?.ok && payload.mode === 'live' && Array.isArray(payload.posts)) {
+          communityMode = 'live';
+          const mapped = payload.posts.map(p => ({
+            ...p,
+            time: p.time || '최근',
+            comments: Array.isArray(p.comments) ? p.comments.map(normalizeCommentObj) : []
+          }));
+          if (append) {
+            const existingIds = new Set(posts.map(p => p.id));
+            mapped.forEach(p => { if (!existingIds.has(p.id)) posts.push(p); });
+          } else if (mapped.length > 0) {
+            posts = mapped;
+          }
+          communityHasMore = Boolean(payload.hasMore);
+          communityNextOffset = Number(payload.nextOffset ?? posts.length);
+          const noteEl = document.getElementById('community-mode-note');
+          if (noteEl) noteEl.textContent = 'MODE: LIVE DATABASE (Supabase 연동됨)';
+          renderPosts();
+        }
+      } catch (_) {
+        // Keep clean local demo mode silently
+      } finally {
+        isLoadingMore = false;
+        updateLoadMoreBtn();
+      }
+    }
+
+    const loadMoreBtn = document.getElementById('load-more-posts-btn');
+    if (loadMoreBtn) {
+      loadMoreBtn.addEventListener('click', () => loadCommunityLive(true));
+    }
+
     let posts = [
       {
         id: 'p1', category: '#카톡분석', author: '새벽감성 연구원', time: '12분 전',
         title: '읽씹 8시간 만에 "아 잠들었어ㅋㅋ" 왔는데 이거 진짜인가요?',
         body: '전에는 30분 안에는 꼭 답장 왔거든요. 그래도 끝에 "너는 뭐 해?" 붙어있긴 한데, 바로 답장하면 너무 티 날까요?',
         likes: 24, liked: false,
-        comments: ['끝에 되물어봤으면 아직 괜찮아요! 1시간쯤 뒤에 가볍게 받아쳐보세요.', '저도 비슷했는데 진짜 기절해서 잔 거였음ㅋㅋ']
+        comments: [
+          { id: 'c1', body: '끝에 되물어봤으면 아직 괜찮아요! 1시간쯤 뒤에 가볍게 받아쳐보세요.' },
+          { id: 'c2', body: '저도 비슷했는데 진짜 기절해서 잔 거였음ㅋㅋ' }
+        ]
       },
       {
         id: 'p2', category: '#고백고민', author: '동기사랑 6개월차', time: '48분 전',
         title: '같은 동아리 선배한테 연말 분위기 빌려서 밥 먹자고 해도 될까요',
         body: '단둘이 밥 먹어본 적은 아직 없고 회의 끝나고 버스 같이 탄 적만 두 번 있어요. 부담스럽지 않은 멘트 추천 부탁해요.',
         likes: 41, liked: false,
-        comments: ['"연말인데 맛있는 거 먹으러 갈래요?" 정도면 부담 없이 딱 좋아요!', '용기 내는 쪽이 결국 후회가 덜 남더라고요.']
+        comments: [
+          { id: 'c3', body: '"연말인데 맛있는 거 먹으러 갈래요?" 정도면 부담 없이 딱 좋아요!' },
+          { id: 'c4', body: '용기 내는 쪽이 결국 후회가 덜 남더라고요.' }
+        ]
       },
       {
         id: 'p3', category: '#사주후기', author: '호기심 대마왕', time: '2시간 전',
         title: '이름 궁합 84% 나왔는데 사주는 물이랑 불이라고 하네요',
         body: '가볍게 재미로만 보려고 했는데 84% 보니까 오늘 왠지 먼저 연락할 용기가 생기네요.',
         likes: 19, liked: false,
-        comments: ['결국 내 마음가짐이 반이죠ㅎㅎ 오늘 연락 성공하시길!']
+        comments: [{ id: 'c5', body: '결국 내 마음가짐이 반이죠ㅎㅎ 오늘 연락 성공하시길!' }]
       },
       {
         id: 'p4', category: '#카톡분석', author: '텐션 조절 실패', time: '5시간 전',
         title: 'AI 모의대화에서 재촉 멘트 쳐봤다가 호감도 -6% 떴어요',
         body: '현실에서도 똑같이 보낼 뻔했는데 연습해보니까 왜 상대가 부담스러워했는지 딱 알겠더라고요.',
         likes: 33, liked: false,
-        comments: ['보내기 전에 한 번만 더 걸러도 승률이 확 달라져요.']
+        comments: [{ id: 'c6', body: '보내기 전에 한 번만 더 걸러도 승률이 확 달라져요.' }]
       }
     ];
+
+    const reportModal = document.getElementById('report-modal');
+    const closeReportModal = () => {
+      pendingReportTarget = null;
+      if (reportModal) reportModal.classList.remove('open');
+    };
+    function openReportModal(target) {
+      pendingReportTarget = target;
+      const defaultRadio = document.querySelector('input[name="report-reason"][value="abuse"]');
+      if (defaultRadio) defaultRadio.checked = true;
+      if (reportModal) reportModal.classList.add('open');
+    }
+    if (reportModal) {
+      document.getElementById('close-report-modal').addEventListener('click', closeReportModal);
+      document.getElementById('cancel-report-modal').addEventListener('click', closeReportModal);
+      reportModal.addEventListener('click', e => { if (e.target === reportModal) closeReportModal(); });
+      document.getElementById('report-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!pendingReportTarget || isSubmittingReport) return;
+        const submitBtn = document.getElementById('submit-report-btn');
+        const reasonInput = document.querySelector('input[name="report-reason"]:checked');
+        const reason = reasonInput ? reasonInput.value : 'other';
+        const target = pendingReportTarget;
+        const targetKey = `${target.kind}:${target.id}`;
+
+        isSubmittingReport = true;
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '접수 중…'; }
+
+        try {
+          if (communityMode === 'live') {
+            const bodyPayload = target.kind === 'comment'
+              ? { action: 'report_comment', commentId: target.id, reason }
+              : { action: 'report', postId: target.id, reason };
+            const r = await fetch('/api/community', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json', 'X-Device-Hash': getDeviceHash() },
+              body: JSON.stringify(bodyPayload)
+            });
+            const payload = await r.json().catch(() => ({}));
+            if (!r.ok || !payload?.ok) {
+              showToast(payload?.error || '신고 접수에 실패했습니다.');
+              return;
+            }
+            if (payload.duplicate) {
+              showToast(target.kind === 'comment' ? '이미 신고한 댓글입니다.' : '이미 신고한 글입니다.');
+            } else {
+              reportedKeys.add(targetKey);
+              showToast(payload.hidden ? '신고가 접수되어 검토 대기로 전환되었습니다.' : '신고가 접수되었습니다.');
+            }
+            closeReportModal();
+            if (payload.hidden && target.kind === 'post') {
+              posts = posts.filter(p => p.id !== target.id);
+              renderPosts();
+            }
+            return;
+          }
+
+          if (reportedKeys.has(targetKey)) {
+            showToast(target.kind === 'comment' ? '이미 신고한 댓글입니다.' : '이미 신고한 글입니다.');
+          } else {
+            reportedKeys.add(targetKey);
+            showToast('신고가 접수되었습니다. (데모 모드)');
+          }
+          closeReportModal();
+        } catch (_) {
+          showToast('네트워크 오류로 신고를 접수하지 못했습니다.');
+        } finally {
+          isSubmittingReport = false;
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '신고 접수'; }
+        }
+      });
+    }
 
     function renderPosts() {
       const list = document.getElementById('post-list');
       const filtered = activeFilter === '전체' ? posts : posts.filter(p => p.category === activeFilter);
       if (!filtered.length) {
         list.innerHTML = `<div style="padding:36px;text-align:center;color:var(--ink-3);">아직 이 카테고리의 글이 없습니다.</div>`;
+        updateLoadMoreBtn();
         return;
       }
 
       const tagCls = cat => cat === '#카톡분석' ? 'tag-sky' : cat === '#고백고민' ? 'tag-rose' : 'tag-lavender';
 
-      list.innerHTML = filtered.map(p => `
-        <article class="post-row" data-post-id="${p.id}">
+      list.innerHTML = filtered.map(p => {
+        const isOpen = openCommentPostIds.has(p.id);
+        const normComments = (p.comments || []).map(normalizeCommentObj);
+        return `
+        <article class="post-row" data-post-id="${escapeHtml(p.id)}">
           <div class="post-meta">
             <span class="tag ${tagCls(p.category)}">${escapeHtml(p.category)}</span>
             <span class="post-author">${escapeHtml(p.author)} · ${escapeHtml(p.time)}</span>
@@ -3044,45 +3334,130 @@
           <h3 class="post-title">${escapeHtml(p.title)}</h3>
           <p class="post-body">${escapeHtml(p.body)}</p>
           <div class="post-actions">
-            <button type="button" class="action-chip ${p.liked ? 'liked' : ''}" data-like-id="${p.id}">공감 ${p.likes}</button>
-            <button type="button" class="action-chip" data-toggle-comments="${p.id}">댓글 ${p.comments.length}</button>
+            <button type="button" class="action-chip ${p.liked ? 'liked' : ''}" data-like-id="${escapeHtml(p.id)}" ${inFlightLikes.has(p.id) ? 'disabled' : ''}>공감 ${p.likes}</button>
+            <button type="button" class="action-chip" data-toggle-comments="${escapeHtml(p.id)}">댓글 ${normComments.length}</button>
+            <button type="button" class="action-chip report-chip" data-report-post-id="${escapeHtml(p.id)}">신고</button>
           </div>
-          <div class="comment-drawer" id="comments-${p.id}">
-            ${p.comments.map(c => `<div class="comment-item">${escapeHtml(c)}</div>`).join('')}
-            <form class="comment-form" data-comment-form="${p.id}">
-              <input class="input" type="text" placeholder="댓글 입력..." style="padding:7px 10px;font-size:0.84rem;" required />
-              <button type="submit" class="btn btn-primary btn-sm">등록</button>
+          <div class="comment-drawer ${isOpen ? 'open' : ''}" id="comments-${escapeHtml(p.id)}">
+            ${normComments.map(c => `
+              <div class="comment-item">
+                <span class="comment-body-text">${escapeHtml(c.body)}</span>
+                ${c.id ? `<button type="button" class="comment-report-btn" data-report-comment-id="${escapeHtml(c.id)}">신고</button>` : ''}
+              </div>
+            `).join('')}
+            <form class="comment-form" data-comment-form="${escapeHtml(p.id)}">
+              <input class="input" type="text" maxlength="300" placeholder="댓글 입력 (최대 300자)..." style="padding:7px 10px;font-size:0.84rem;" required />
+              <button type="submit" class="btn btn-primary btn-sm" ${inFlightComments.has(p.id) ? 'disabled' : ''}>등록</button>
             </form>
           </div>
-        </article>
-      `).join('');
+        </article>`;
+      }).join('');
+
+      updateLoadMoreBtn();
 
       list.querySelectorAll('[data-like-id]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const post = posts.find(x => x.id === btn.dataset.likeId);
-          if (!post) return;
+        btn.addEventListener('click', async () => {
+          const postId = btn.dataset.likeId;
+          const post = posts.find(x => x.id === postId);
+          if (!post || inFlightLikes.has(postId)) return;
+
+          if (communityMode === 'live') {
+            inFlightLikes.add(postId);
+            btn.disabled = true;
+            try {
+              const r = await fetch('/api/community', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'X-Device-Hash': getDeviceHash() },
+                body: JSON.stringify({ postId: post.id, action: 'toggle_empathy' })
+              });
+              const p = await r.json().catch(() => ({}));
+              if (!r.ok || !p?.ok) {
+                showToast(p?.error || '공감 처리에 실패했습니다. 잠시 후 다시 시도해주세요.');
+                return;
+              }
+              post.liked = Boolean(p.liked);
+              post.likes = Number(p.likes);
+              renderPosts();
+            } catch (_) {
+              showToast('네트워크 오류로 공감을 반영하지 못했습니다.');
+            } finally {
+              inFlightLikes.delete(postId);
+              if (btn.isConnected) btn.disabled = false;
+            }
+            return;
+          }
+
           post.liked = !post.liked;
           post.likes += post.liked ? 1 : -1;
           renderPosts();
         });
       });
-      list.querySelectorAll('[data-toggle-comments]').forEach(btn => {
+
+      list.querySelectorAll('[data-report-post-id]').forEach(btn => {
         btn.addEventListener('click', () => {
-          const drawer = document.getElementById(`comments-${btn.dataset.toggleComments}`);
-          if (drawer) drawer.classList.toggle('open');
+          openReportModal({ kind: 'post', id: btn.dataset.reportPostId });
         });
       });
+
+      list.querySelectorAll('[data-report-comment-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          openReportModal({ kind: 'comment', id: btn.dataset.reportCommentId });
+        });
+      });
+
+      list.querySelectorAll('[data-toggle-comments]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.toggleComments;
+          const drawer = document.getElementById(`comments-${id}`);
+          if (!drawer) return;
+          const nextOpen = drawer.classList.toggle('open');
+          if (nextOpen) openCommentPostIds.add(id);
+          else openCommentPostIds.delete(id);
+        });
+      });
+
       list.querySelectorAll('[data-comment-form]').forEach(form => {
-        form.addEventListener('submit', e => {
+        form.addEventListener('submit', async e => {
           e.preventDefault();
-          const post = posts.find(x => x.id === form.dataset.commentForm);
+          const postId = form.dataset.commentForm;
+          const post = posts.find(x => x.id === postId);
           const input = form.querySelector('input');
-          if (!post || !input.value.trim()) return;
-          post.comments.push(input.value.trim());
-          renderPosts();
-          const drawer = document.getElementById(`comments-${post.id}`);
-          if (drawer) drawer.classList.add('open');
-          showToast('댓글이 등록되었습니다.');
+          const submitBtn = form.querySelector('button[type="submit"]');
+          const text = input ? input.value.trim() : '';
+          if (!post || !text || inFlightComments.has(postId)) return;
+
+          let savedComment = { id: 'c-' + Date.now(), body: text };
+          inFlightComments.add(postId);
+          if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '등록 중…'; }
+
+          try {
+            if (communityMode === 'live') {
+              const r = await fetch('/api/community', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Device-Hash': getDeviceHash() },
+                body: JSON.stringify({ type: 'comment', postId: post.id, body: text })
+              });
+              const payload = await r.json().catch(() => ({}));
+              if (!r.ok || !payload?.ok) {
+                showToast(payload?.error || '댓글 등록에 실패했습니다.');
+                return;
+              }
+              savedComment = {
+                id: payload.comment?.id || null,
+                body: payload.comment?.body || payload.body || text
+              };
+            }
+            if (!Array.isArray(post.comments)) post.comments = [];
+            post.comments.push(savedComment);
+            openCommentPostIds.add(post.id);
+            renderPosts();
+            showToast('댓글이 등록되었습니다.');
+          } catch (_) {
+            showToast('네트워크 오류로 댓글을 등록하지 못했습니다.');
+          } finally {
+            inFlightComments.delete(postId);
+            if (submitBtn && submitBtn.isConnected) { submitBtn.disabled = false; submitBtn.textContent = '등록'; }
+          }
         });
       });
     }
@@ -3103,24 +3478,54 @@
     document.getElementById('cancel-post-modal').addEventListener('click', closePostModal);
     postModal.addEventListener('click', e => { if (e.target === postModal) closePostModal(); });
 
-    document.getElementById('new-post-form').addEventListener('submit', e => {
+    document.getElementById('new-post-form').addEventListener('submit', async e => {
       e.preventDefault();
+      if (isSubmittingPost) return;
+      const category = document.getElementById('post-category').value;
+      const author = document.getElementById('post-nickname').value.trim() || '익명의 연구원';
       const title = document.getElementById('post-title').value.trim();
       const body = document.getElementById('post-content').value.trim();
+      const submitBtn = e.target.querySelector('button[type="submit"]');
       if (!title || !body) return;
-      posts.unshift({
-        id: 'p-' + Date.now(),
-        category: document.getElementById('post-category').value,
-        author: document.getElementById('post-nickname').value.trim() || '익명의 연구원',
-        time: '방금 전',
-        title, body, likes: 0, liked: false, comments: []
-      });
-      activeFilter = '전체';
-      document.querySelectorAll('#community-filters .filter-pill').forEach(p => p.classList.toggle('active', p.dataset.filter === '전체'));
-      renderPosts();
-      document.getElementById('new-post-form').reset();
-      closePostModal();
-      showToast('익명 고민이 등록되었습니다.');
+
+      isSubmittingPost = true;
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '등록 중…'; }
+
+      try {
+        if (communityMode === 'live') {
+          const r = await fetch('/api/community', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Device-Hash': getDeviceHash() },
+            body: JSON.stringify({ type: 'post', category, author, title, body })
+          });
+          const p = await r.json().catch(() => ({}));
+          if (r.ok && p?.heldForReview) {
+            document.getElementById('new-post-form').reset();
+            closePostModal();
+            showToast(p.message || '작성한 글이 운영 검토 대기 상태로 접수되었습니다.');
+            return;
+          }
+          if (r.ok && p?.post) {
+            posts.unshift({ ...p.post, time: '방금 전', comments: [] });
+          } else {
+            showToast(p?.error || '등록에 실패했습니다.');
+            return;
+          }
+        } else {
+          posts.unshift({ id: 'p-' + Date.now(), category, author, time: '방금 전', title, body, likes: 0, liked: false, comments: [] });
+        }
+        activeFilter = '전체';
+        document.querySelectorAll('#community-filters .filter-pill').forEach(p => p.classList.toggle('active', p.dataset.filter === '전체'));
+        renderPosts();
+        document.getElementById('new-post-form').reset();
+        closePostModal();
+        showToast('익명 고민이 등록되었습니다.');
+      } catch (_) {
+        showToast('네트워크 오류로 등록하지 못했습니다.');
+      } finally {
+        isSubmittingPost = false;
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '등록하기'; }
+      }
     });
 
     /* 6. Experts Preview */
@@ -3198,6 +3603,7 @@
       safeRun(() => initMockChat());
       safeRun(() => renderPosts());
       safeRun(() => renderExperts());
+      safeRun(() => loadCommunityLive());
     }
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', initJjakLab);
@@ -3205,5 +3611,28 @@
       initJjakLab();
     }
   </script>
+
+  <!-- Report Modal -->
+  <div class="modal-backdrop" id="report-modal" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
+    <div class="modal-card" style="max-width:400px;">
+      <div class="modal-head">
+        <h3 class="modal-title" id="report-modal-title">신고 사유 선택</h3>
+        <button type="button" class="close-btn" id="close-report-modal" aria-label="닫기">✕</button>
+      </div>
+      <form id="report-form">
+        <div class="report-reason-list">
+          <label class="report-reason-option"><input type="radio" name="report-reason" value="abuse" checked /> 욕설·비하·혐오</label>
+          <label class="report-reason-option"><input type="radio" name="report-reason" value="privacy" /> 개인정보 노출</label>
+          <label class="report-reason-option"><input type="radio" name="report-reason" value="spam" /> 스팸·홍보·도배</label>
+          <label class="report-reason-option"><input type="radio" name="report-reason" value="stalking" /> 스토킹·위협·성희롱</label>
+          <label class="report-reason-option"><input type="radio" name="report-reason" value="other" /> 기타</label>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-ghost btn-sm" id="cancel-report-modal">취소</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="submit-report-btn">신고 접수</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </body>
 </html>
